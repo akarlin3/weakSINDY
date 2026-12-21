@@ -268,6 +268,8 @@ def rosenstein_lyapunov(
             d_avg[k] = float(np.mean(np.log(sep[pos])))
 
     valid_curve = np.isfinite(d_avg)
+    if int(np.count_nonzero(valid_curve)) < 2:
+        return 0.0, d_avg
     t_sep = np.arange(max_steps, dtype=np.float64)[valid_curve] * float(dt)
     slope, _ = np.polyfit(t_sep, d_avg[valid_curve], 1)
     return float(slope), d_avg

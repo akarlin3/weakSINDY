@@ -271,6 +271,13 @@ class MultiOrderWeakSINDy(BaseEstimator):
         a_min, a_max = float(bounds[0]), float(bounds[1])
         if not (0.0 < a_min < a_max):
             raise ValueError(f"order_bounds must satisfy 0 < alpha_min < alpha_max; got {bounds}.")
+        if self.two_scale:
+            gap = float(self.min_order_gap)
+            if gap < 0.0 or (a_max - a_min) < gap:
+                raise ValueError(
+                    f"order_bounds span ({a_max - a_min:.4g}) must be >= min_order_gap ({gap:.4g}) "
+                    "and min_order_gap must be >= 0 when two_scale=True."
+                )
 
         lib = self._make_library(X_arr, eff_dx)
         lib.fit(X_arr)

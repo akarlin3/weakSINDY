@@ -971,6 +971,58 @@ class PDELibrary(BaseCandidateLibrary):
                                 )
                                 for d in range(D)
                             )
+                        elif kind == "bih":
+                            bih_moll = sum(  # type: ignore[assignment]
+                                _weak_mollified_derivative(
+                                    X_arr[..., v_idx : v_idx + 1],
+                                    dx=sp_steps[d],
+                                    order=4,
+                                    axis=1 + d,
+                                    boundary=self.boundary,
+                                )
+                                for d in range(D)
+                            )
+                            for d1 in range(D):
+                                for d2 in range(d1 + 1, D):
+                                    d2_1 = _weak_mollified_derivative(
+                                        X_arr[..., v_idx : v_idx + 1],
+                                        dx=sp_steps[d1],
+                                        order=2,
+                                        axis=1 + d1,
+                                        boundary=self.boundary,
+                                    )
+                                    d2_12 = _weak_mollified_derivative(
+                                        d2_1,
+                                        dx=sp_steps[d2],
+                                        order=2,
+                                        axis=1 + d2,
+                                        boundary=self.boundary,
+                                    )
+                                    bih_moll = bih_moll + 2.0 * d2_12
+                            mollified_cache[spec] = bih_moll  # type: ignore[assignment]
+                        elif kind == "v_adv":
+                            vel_comps_m, _ = self._resolve_advection_velocity(sp_shape, sp_steps)
+                            adv_moll = sum(  # type: ignore[assignment]
+                                vel_comps_m[d]
+                                * _weak_mollified_derivative(
+                                    X_arr[..., v_idx : v_idx + 1],
+                                    dx=sp_steps[d],
+                                    order=1,
+                                    axis=1 + d,
+                                    boundary=self.boundary,
+                                )
+                                for d in range(D)
+                            )
+                            mollified_cache[spec] = adv_moll  # type: ignore[assignment]
+                        elif kind == "burgers":
+                            u_v = X_arr[..., v_idx : v_idx + 1]
+                            mollified_cache[spec] = u_v * _weak_mollified_derivative(
+                                u_v,
+                                dx=sp_steps[d_ax],
+                                order=1,
+                                axis=1 + d_ax,
+                                boundary=self.boundary,
+                            )
                         elif kind == "gl":
                             mollified_cache[spec] = fractional_derivative_gl(
                                 X_arr[..., v_idx : v_idx + 1],
@@ -978,7 +1030,7 @@ class PDELibrary(BaseCandidateLibrary):
                                 alpha=ord_val,
                                 axis=1 + d_ax,
                             )
-                        else:
+                        elif kind in ("riesz", "riesz_spec"):
                             mollified_cache[spec] = fractional_laplacian(
                                 X_arr[..., v_idx : v_idx + 1],
                                 dx=sp_steps,
@@ -986,6 +1038,8 @@ class PDELibrary(BaseCandidateLibrary):
                                 spatial_axes=tuple(range(1, 1 + D)),
                                 method=self.riesz_method,
                             )
+                        else:
+                            raise ValueError(f"Unknown derivative spec kind: {kind!r}")
                     weak_blocks.append(contract_tensor_weak(u_state * mollified_cache[spec], W_base))
 
         # 9. Michaelis–Menten rational saturation terms
