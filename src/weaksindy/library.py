@@ -779,7 +779,8 @@ class PDELibrary(BaseCandidateLibrary):
 
         # 1. Polynomial local algebraic features contracted with smooth 0th-order tensor bump
         poly_eval = self._poly_lib_.transform(X_arr)
-        weak_blocks.append(contract_tensor_weak(poly_eval, W_base))
+        if poly_eval.shape[-1] > 0:
+            weak_blocks.append(contract_tensor_weak(poly_eval, W_base))
 
         # Precompute 1D spatial derivative test-function matrices needed
         needed_orders = set(int(o) for o in self.derivative_orders)

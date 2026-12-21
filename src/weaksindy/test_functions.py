@@ -80,7 +80,27 @@ def bump_test_function(
         vals[0] = 0.0
         vals[-1] = 0.0
     half_width = 0.5 * float(window_size) * step
-    return vals * norm_scale * (half_width ** (-int(diff_order)))
+    vals_out = vals * norm_scale * (half_width ** (-int(diff_order)))
+    m = int(diff_order)
+    if window_size >= m + 1 and m <= 8:
+        import math
+
+        # Enforce exact discrete polynomial-reproduction moments on w_k = vals_out[k] * step:
+        #   sum_k (xi_k)^j * (vals_out[k] * step) = target[j]
+        # where target[j] = 0 for j < m, and (-1)^m * m! * norm_eff * half_width^(-m) for j == m.
+        norm_eff = 1.0 if normalize else float(np.sum(phi0)) * step
+        A = np.vstack([xi ** j for j in range(m + 1)])
+        b = np.zeros(m + 1, dtype=np.float64)
+        b[m] = ((-1.0) ** m) * float(math.factorial(m)) * norm_eff * (half_width ** (-m))
+        w_raw = vals_out * step
+        residual = b - A @ w_raw
+        gram = A @ A.T
+        try:
+            delta = A.T @ np.linalg.solve(gram, residual)
+        except np.linalg.LinAlgError:
+            delta = A.T @ (np.linalg.pinv(gram) @ residual)
+        vals_out = (w_raw + delta) / step
+    return vals_out
 
 
 def generate_windows(
@@ -324,6 +344,8 @@ def contract_tensor_weak(
             )
         contracted = np.tensordot(curr, W, axes=([ax], [0]))
         curr = np.moveaxis(contracted, -1, ax)
+    if curr.shape[-1] == 0:
+        return np.empty((int(np.prod(curr.shape[:-1])), 0), dtype=np.float64)
     return curr.reshape(-1, curr.shape[-1])
 
 
