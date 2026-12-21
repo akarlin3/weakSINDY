@@ -36,50 +36,53 @@ def _load_timeseries(
         return t, X, dx_override, None
 
     if suffix == ".npz":
-        archive = np.load(path, allow_pickle=False)
-        state_key = None
-        for candidate in ("X", "u", "data", "y", "states"):
-            if candidate in archive.files:
-                state_key = candidate
-                break
-        if state_key is None:
-            coord_keys = {"t", "time", "x", "y_coord", "z", "dt", "dx", "dy", "dz"}
-            non_coord = [k for k in archive.files if k not in coord_keys]
-            if not non_coord:
-                raise click.ClickException(f"Could not locate state array in {path}.")
-            state_key = non_coord[0]
+        with np.load(path, allow_pickle=False) as archive:
+            state_key = None
+            for candidate in ("X", "u", "data", "y", "states"):
+                if candidate in archive.files:
+                    state_key = candidate
+                    break
+            if state_key is None:
+                coord_keys = {"t", "time", "x", "y_coord", "z", "dt", "dx", "dy", "dz"}
+                non_coord = [k for k in archive.files if k not in coord_keys]
+                if not non_coord:
+                    raise click.ClickException(f"Could not locate state array in {path}.")
+                state_key = non_coord[0]
 
-        X = np.asarray(archive[state_key], dtype=np.float64)
-        if dt_override is not None:
-            t = float(dt_override)
-        elif "t" in archive.files:
-            t = np.asarray(archive["t"], dtype=np.float64)
-        elif "time" in archive.files:
-            t = np.asarray(archive["time"], dtype=np.float64)
-        elif "dt" in archive.files:
-            t = float(archive["dt"])
-        else:
-            t = 1.0
+            X = np.asarray(archive[state_key], dtype=np.float64)
+            if dt_override is not None:
+                t = float(dt_override)
+            elif "t" in archive.files:
+                t = np.asarray(archive["t"], dtype=np.float64)
+            elif "time" in archive.files:
+                t = np.asarray(archive["time"], dtype=np.float64)
+            elif "dt" in archive.files:
+                dt = archive["dt"]
+                if dt.size != 1:
+                    raise click.ClickException(f"Expected exactly one dt value in {path}.")
+                t = float(dt.item())
+            else:
+                t = 1.0
 
-        dx_val: float | tuple[float, ...] | None = dx_override
-        if dx_val is None:
-            if "dx" in archive.files:
-                dx_arr = np.asarray(archive["dx"], dtype=np.float64)
-                dx_val = float(dx_arr) if dx_arr.ndim == 0 else tuple(float(v) for v in dx_arr.ravel())
-            elif X.ndim >= 3:
-                sp_ndim = X.ndim - 2
-                coord_names = ("x", "y", "z")[:sp_ndim]
-                extracted: list[float] = []
-                for cname in coord_names:
-                    if cname in archive.files and cname != state_key:
-                        c_arr = np.asarray(archive[cname], dtype=np.float64)
-                        if c_arr.ndim == 1 and c_arr.size >= 2:
-                            extracted.append(float(c_arr[1] - c_arr[0]))
-                if len(extracted) == sp_ndim:
-                    dx_val = extracted[0] if sp_ndim == 1 else tuple(extracted)
-                elif len(extracted) == 1:
-                    dx_val = extracted[0]
-        return t, X, dx_val, None
+            dx_val: float | tuple[float, ...] | None = dx_override
+            if dx_val is None:
+                if "dx" in archive.files:
+                    dx_arr = np.asarray(archive["dx"], dtype=np.float64)
+                    dx_val = float(dx_arr) if dx_arr.ndim == 0 else tuple(float(v) for v in dx_arr.ravel())
+                elif X.ndim >= 3:
+                    sp_ndim = X.ndim - 2
+                    coord_names = ("x", "y", "z")[:sp_ndim]
+                    extracted: list[float] = []
+                    for cname in coord_names:
+                        if cname in archive.files and cname != state_key:
+                            c_arr = np.asarray(archive[cname], dtype=np.float64)
+                            if c_arr.ndim == 1 and c_arr.size >= 2:
+                                extracted.append(float(c_arr[1] - c_arr[0]))
+                    if len(extracted) == sp_ndim:
+                        dx_val = extracted[0] if sp_ndim == 1 else tuple(extracted)
+                    elif len(extracted) == 1:
+                        dx_val = extracted[0]
+            return t, X, dx_val, None
 
     if suffix == ".csv":
         with path.open("r", encoding="utf-8", newline="") as fh:
@@ -122,6 +125,8 @@ def _load_timeseries(
             names = headers if has_header else None
             t = float(dt_override) if dt_override is not None else 1.0
 
+        if X.shape[1] == 0:
+            raise click.ClickException(f"CSV {path} must contain at least one state column.")
         return t, X, dx_override, names
 
     raise click.ClickException(
@@ -338,6 +343,8 @@ def main(
         if output is not None:
             output.parent.mkdir(parents=True, exist_ok=True)
             output.write_text(rep.to_json(indent=2) + "\n", encoding="utf-8")
+        if rep.status == "HALT":
+            raise click.exceptions.Exit(1)
         return
 
     if input_path is None:
