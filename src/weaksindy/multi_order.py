@@ -56,7 +56,8 @@ def multi_order_fractional_derivative(
     composite operator ``(D_t^{alpha_{1,j}} + c_j D_t^{alpha_{2,j}}) x_j``.
     """
     arr = np.asarray(X, dtype=np.float64)
-    if arr.ndim == 1:
+    is_1d = arr.ndim == 1
+    if is_1d:
         arr = arr[:, np.newaxis]
     n_vars = arr.shape[-1]
     a1 = np.asarray(alphas, dtype=np.float64).ravel()
@@ -84,7 +85,7 @@ def multi_order_fractional_derivative(
                     arr[..., j], t=t, alpha=float(a2[j]), axis=axis
                 )
 
-    return out[0] if np.asarray(X).ndim == 1 else out
+    return out[:, 0] if is_1d else out
 
 
 def integrate_multi_order_ode(
