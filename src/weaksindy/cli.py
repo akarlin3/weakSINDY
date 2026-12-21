@@ -453,8 +453,10 @@ def main(
             "order_profile": model.order_profile_,
         }
 
-    fmt = report_format.lower()
-    if not quiet:
+    fmt = "json" if json_flag else report_format.lower()
+    if fmt == "json" and output is None:
+        click.echo(json.dumps(payload, indent=2))
+    elif not quiet and fmt != "json":
         if fmt == "markdown" and output is None:
             click.echo(_render_markdown_report(payload), nl=False)
         else:
@@ -492,7 +494,7 @@ def main(
                 click.echo(f"\nSaved Markdown report to {output}")
         else:
             output.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-            if not quiet:
+            if not quiet and fmt != "json":
                 click.echo(f"\nSaved JSON report to {output}")
 
 
