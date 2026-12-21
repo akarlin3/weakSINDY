@@ -23,6 +23,40 @@ except ImportError as exc:  # pragma: no cover
     ) from exc
 
 
+def _npz_state(archive: np.lib.npyio.NpzFile, path: Path) -> tuple[str, np.ndarray]:
+    keys = archive.files
+    for key in ("X", "u", "data", "states"):
+        if key in keys:
+            return key, archive[key]
+
+    coords = {"t", "time", "x", "y", "y_coord", "z", "dt", "dx", "dy", "dz"}
+    fields = [key for key in keys if key not in coords]
+    if "y" in keys:
+        y = archive["y"]
+        if "x" in keys and y.ndim == 1:
+            try:
+                x = archive["x"]
+            except ValueError:
+                # An unreadable optional axis is not evidence of a PDE grid.
+                return "y", y
+            if x.ndim == 1:
+                for key in fields:
+                    try:
+                        field = archive[key]
+                    except ValueError:
+                        # Ignore unreadable metadata; never unpickle it.
+                        continue
+                    if field.ndim in (4, 5) and field.shape[1:3] == (x.size, y.size):
+                        return key, field
+        # Older ODE archives store the trajectory itself under y.
+        return "y", y
+
+    if not fields:
+        raise click.ClickException(f"Could not locate state array in {path}.")
+    key = fields[0]
+    return key, archive[key]
+
+
 def _load_timeseries(
     path: Path,
     dt_override: float | None,
@@ -37,19 +71,8 @@ def _load_timeseries(
 
     if suffix == ".npz":
         archive = np.load(path, allow_pickle=False)
-        state_key = None
-        for candidate in ("X", "u", "data", "y", "states"):
-            if candidate in archive.files:
-                state_key = candidate
-                break
-        if state_key is None:
-            coord_keys = {"t", "time", "x", "y_coord", "z", "dt", "dx", "dy", "dz"}
-            non_coord = [k for k in archive.files if k not in coord_keys]
-            if not non_coord:
-                raise click.ClickException(f"Could not locate state array in {path}.")
-            state_key = non_coord[0]
-
-        X = np.asarray(archive[state_key], dtype=np.float64)
+        state_key, states = _npz_state(archive, path)
+        X = np.asarray(states, dtype=np.float64)
         if dt_override is not None:
             t = float(dt_override)
         elif "t" in archive.files:
