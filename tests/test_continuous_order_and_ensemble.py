@@ -84,6 +84,24 @@ def test_fractional_lorenz_benchmark_and_continuous_order() -> None:
     assert model.coef_[2, names.index("z")] == pytest.approx(-8.0 / 3.0, rel=2e-2)
 
 
+def test_summary_table_active_only_uses_aggregated_coefficients() -> None:
+    """A term can appear in half the models but have a zero median."""
+    ens = EnsembleWeakSINDy(n_models=4, ci_method="percentile")
+    ens.input_features_ = ["x"]
+    ens.feature_names_ = ["x", "x^2"]
+    ens.coef_ensemble_ = np.array([[[-1.0, 2.0]], [[0.0, 2.0]], [[0.0, 2.0]], [[1.0, 2.0]]])
+    ens._eligible_mask_ = np.ones((4, 2), dtype=bool)
+    ens.coef_median_ = np.median(ens.coef_ensemble_, axis=0)
+    ens.coef_std_ = np.std(ens.coef_ensemble_, axis=0, ddof=1)
+    ens.coef_ = ens.coef_median_
+    ens.inclusion_probabilities_ = np.array([[0.5, 1.0]])
+
+    assert [row["term"] for row in ens.summary_table()] == ["x^2"]
+    assert [row["term"] for row in ens.summary_table(active_only=False)] == ["x", "x^2"]
+    filtered = ens.summary_table(active_only=False, min_inclusion=0.6)
+    assert [row["term"] for row in filtered] == ["x^2"]
+
+
 @pytest.mark.parametrize("agg_mode", ["median", "mean", "stability_selection"])
 def test_ensemble_weaksindy_noisy_fisher_kpp_uq_and_conformal_ci(agg_mode: str) -> None:
     """Test EnsembleWeakSINDy inclusion probabilities and conformal CIs on 22 dB noisy Fisher-KPP."""

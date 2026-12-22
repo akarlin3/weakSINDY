@@ -487,7 +487,7 @@ class EnsembleWeakSINDy(BaseEstimator):
             for j, f_name in enumerate(self.feature_names_):
                 prob = float(self.inclusion_probabilities_[d, j])
                 c_val = float(self.coef_[d, j])
-                if active_only and c_val == 0.0 and prob <= min_inclusion:
+                if active_only and c_val == 0.0:
                     continue
                 if prob < min_inclusion and c_val == 0.0:
                     continue
