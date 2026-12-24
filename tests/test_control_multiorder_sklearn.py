@@ -257,3 +257,21 @@ def test_sklearn_adapter_contract_pure_fallback_and_gridsearchcv():
     )
     pipe.fit(X[20:], y_deriv[20:])
     assert pipe.score(X[20:], y_deriv[20:]) > 0.995
+
+
+def test_multi_order_pde_uses_library_dx():
+    from weaksindy import PDELibrary, simulate_subdiffusive_fisher_kpp_1d
+
+    bench = simulate_subdiffusive_fisher_kpp_1d(alpha=0.7, D=0.1, r=1.0)
+    lib_only = PDELibrary(dx=bench.dx, poly_degree=2, derivative_orders=(2,), include_bias=False)
+    lib_both = PDELibrary(dx=bench.dx, poly_degree=2, derivative_orders=(2,), include_bias=False)
+
+    mo_lib_dx = MultiOrderWeakSINDy(library=lib_only, threshold=0.05).fit(bench.t, bench.X)
+    mo_explicit_dx = MultiOrderWeakSINDy(library=lib_both, dx=bench.dx, threshold=0.05).fit(
+        bench.t, bench.X
+    )
+    np.testing.assert_allclose(mo_lib_dx.orders_, mo_explicit_dx.orders_, atol=1e-10)
+    np.testing.assert_allclose(mo_lib_dx.coef_, mo_explicit_dx.coef_, atol=1e-10)
+    fmap = {n: i for i, n in enumerate(mo_lib_dx.feature_names_)}
+    assert np.isclose(mo_lib_dx.coef_[0, fmap["x0_xx"]], 0.1, atol=0.02)
+

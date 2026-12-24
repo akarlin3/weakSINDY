@@ -305,11 +305,12 @@ class MultiOrderWeakSINDy(BaseEstimator):
                     spatial_window_size=self.spatial_window_size,
                     spatial_stride=self.spatial_stride,
                 )
-                sp_steps = (
-                    extract_spatial_steps(eff_dx, sp_ndim)
-                    if eff_dx is not None
-                    else (1.0,) * sp_ndim
-                )
+                if eff_dx is not None:
+                    sp_steps = extract_spatial_steps(eff_dx, sp_ndim)
+                elif hasattr(lib, "_get_spatial_steps"):
+                    sp_steps = lib._get_spatial_steps(sp_ndim)
+                else:
+                    sp_steps = (1.0,) * sp_ndim
                 Phi_x0 = [
                     build_spatial_weak_weights(
                         n_grid=sp_shape[d],
