@@ -275,3 +275,119 @@ def test_multi_order_pde_uses_library_dx():
     fmap = {n: i for i, n in enumerate(mo_lib_dx.feature_names_)}
     assert np.isclose(mo_lib_dx.coef_[0, fmap["x0_xx"]], 0.1, atol=0.02)
 
+
+def test_two_scale_criterion_exact_gap_and_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify issue #17: criterion validation, AIC penalty, exact-gap bounds, and in-bounds fallback."""
+    t = np.linspace(0.0, 12.0, 361)
+    X = integrate_multi_order_ode(
+        lambda y: np.array([-0.5 * y[0] + 0.8 * y[1], -0.8 * y[0] - 0.3 * y[1]], dtype=np.float64),
+        y0=[1.0, 0.2],
+        t=t,
+        alphas=(0.85, 0.85),
+    )
+
+    with pytest.raises(ValueError, match="criterion"):
+        MultiOrderWeakSINDy(two_scale=True, criterion="invalid").fit(t, X)  # type: ignore[arg-type]
+
+    # Exact decimal gap: 0.35 - 0.15 == 0.19999999999999998 in IEEE-754 float
+    mo_exact = MultiOrderWeakSINDy(
+        two_scale=True,
+        order_bounds=(0.15, 0.35),
+        min_order_gap=0.20,
+        window_size=36,
+        stride=6,
+    ).fit(t, X)
+    assert 0.15 <= mo_exact.orders_[0] <= 0.35
+    assert mo_exact.second_orders_ is not None
+    assert 0.15 <= mo_exact.second_orders_[0] <= 0.35
+
+    # Confirm two_scale fallback stays strictly inside (order_bounds, weight_bounds)
+    # even when the sparse optimizer returns all zeros during the coarse scan.
+    class _ZeroOpt:
+        coef_ = np.zeros((1, 1), dtype=np.float64)
+
+        def fit(self, G: np.ndarray, y: np.ndarray) -> _ZeroOpt:
+            self.coef_ = np.zeros((1, G.shape[1]), dtype=np.float64)
+            return self
+
+        def predict(self, G: np.ndarray) -> np.ndarray:
+            return np.zeros((G.shape[0], 1), dtype=np.float64)
+
+    mo_fb = MultiOrderWeakSINDy(
+        two_scale=True,
+        order_bounds=(0.20, 0.50),
+        min_order_gap=0.25,
+        weight_bounds=(1.0, 2.0),
+        window_size=36,
+        stride=6,
+    )
+    monkeypatch.setattr(mo_fb, "_make_optimizer", _ZeroOpt)
+    mo_fb.fit(t, X[:, :1])
+    assert mo_fb.second_orders_ is not None and mo_fb.second_weights_ is not None
+    assert 0.20 <= mo_fb.second_orders_[0] <= 0.50
+    assert 0.20 <= mo_fb.orders_[0] <= 0.50
+    assert mo_fb.orders_[0] - mo_fb.second_orders_[0] >= 0.25 - 1e-9
+    assert 1.0 <= mo_fb.second_weights_[0] <= 2.0
+
+    # Verify criterion='aic' applies penalty 2.0 (not BIC's log(n_indep)) in two_scale coarse scan
+    import weaksindy.multi_order as mo_mod
+
+    chosen_x0: dict[str, np.ndarray] = {}
+    orig_minimize = mo_mod.minimize
+    orig_bww = mo_mod.build_weak_weights
+
+    def _capture_minimize(fun, x0, *args, **kwargs):
+        chosen_x0["last"] = np.asarray(x0, dtype=np.float64).copy()
+        return orig_minimize(fun, x0, *args, **kwargs)
+
+    def _const_gain_bww(n_steps, windows, alpha, phi, dt):
+        Phi, _ = orig_bww(n_steps=n_steps, windows=windows, alpha=0.0, phi=phi, dt=dt)
+        Psi = np.ones_like(Phi) / np.sqrt(Phi.shape[0])
+        return Phi, Psi
+
+    class _PenaltySplitOpt:
+        """Compete n_act=1 (res=0.50) vs n_act=2 (res=0.477) at n_indep=28 (log=3.332)."""
+
+        def __init__(self, state: dict[str, int]) -> None:
+            self._state = state
+            self.coef_ = np.zeros((1, 1), dtype=np.float64)
+            self._pred = np.zeros(1, dtype=np.float64)
+
+        def fit(self, G: np.ndarray, y: np.ndarray) -> _PenaltySplitOpt:
+            k = self._state["calls"]
+            self._state["calls"] = k + 1
+            self.coef_ = np.zeros((1, G.shape[1]), dtype=np.float64)
+            if k == 0:
+                self.coef_[0, 0] = 1.0
+                self._pred = y - 0.50
+            elif k == 1:
+                self.coef_[0, :2] = 1.0
+                # delta_nlogrel = 28 * log(0.477^2 / 0.50^2) ~= -2.64 (between -3.332 and -2.0)
+                self._pred = y - 0.477
+            else:
+                self.coef_[0, 0] = 1.0
+                self._pred = y - 10.0
+            return self
+
+        def predict(self, G: np.ndarray) -> np.ndarray:
+            return self._pred[:, np.newaxis]
+
+    monkeypatch.setattr(mo_mod, "minimize", _capture_minimize)
+    monkeypatch.setattr(mo_mod, "build_weak_weights", _const_gain_bww)
+    results_x0: dict[str, np.ndarray] = {}
+    for crit in ("aic", "bic"):
+        call_state = {"calls": 0}
+        mo_c = MultiOrderWeakSINDy(
+            two_scale=True,
+            criterion=crit,  # type: ignore[arg-type]
+            order_bounds=(0.20, 1.0),
+            min_order_gap=0.25,
+            weight_bounds=(0.0, 0.0),
+            window_size=12,
+            stride=4,
+        )
+        monkeypatch.setattr(mo_c, "_make_optimizer", lambda s=call_state: _PenaltySplitOpt(s))
+        mo_c.fit(t, X[:, :1])
+        results_x0[crit] = chosen_x0["last"]
+    assert not np.allclose(results_x0["aic"], results_x0["bic"])
+
