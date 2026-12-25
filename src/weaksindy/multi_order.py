@@ -263,6 +263,9 @@ class MultiOrderWeakSINDy(BaseEstimator):
         if np.ndim(t) == 1 and np.asarray(t).size != nt:
             raise ValueError(f"Length of t ({np.asarray(t).size}) must match X.shape[0] ({nt}).")
 
+        if self.criterion not in ("bic", "aic"):
+            raise ValueError(f"Unsupported criterion {self.criterion!r}; expected 'bic' or 'aic'.")
+
         eff_dx = dx if dx is not None else self.dx
         bounds = (
             self.order_bounds
@@ -274,7 +277,7 @@ class MultiOrderWeakSINDy(BaseEstimator):
             raise ValueError(f"order_bounds must satisfy 0 < alpha_min < alpha_max; got {bounds}.")
         if self.two_scale:
             gap = float(self.min_order_gap)
-            if gap < 0.0 or (a_max - a_min) < gap:
+            if gap < 0.0 or (a_max - a_min) < gap - 1e-12:
                 raise ValueError(
                     f"order_bounds span ({a_max - a_min:.4g}) must be >= min_order_gap ({gap:.4g}) "
                     "and min_order_gap must be >= 0 when two_scale=True."
@@ -481,13 +484,13 @@ class MultiOrderWeakSINDy(BaseEstimator):
             Y_pred = np.zeros((G.shape[0], n_vars), dtype=np.float64)
             gains_final = np.zeros(n_vars, dtype=np.float64)
 
-            grid_a1 = np.linspace(a_min + gap, a_max, 10, dtype=np.float64)
-            grid_a2 = np.linspace(a_min, a_max - gap, 10, dtype=np.float64)
+            grid_a1 = np.linspace(min(a_max, a_min + gap), a_max, 10, dtype=np.float64)
+            grid_a2 = np.linspace(a_min, max(a_min, a_max - gap), 10, dtype=np.float64)
 
             for j in range(n_vars):
                 # Precompute QR of G for fast VarPro joint projection of [G, -y(alpha2)]
                 best_obj = float("inf")
-                best_triplet = (min(a_max, 0.9), max(a_min, 0.4), 0.5)
+                best_triplet = (a_max, a_min, float(np.clip(0.5, c_lo, c_hi)))
 
                 for a1_c in grid_a1:
                     y1_c, g1_c = component_target_and_gain(j, float(a1_c))
@@ -508,10 +511,11 @@ class MultiOrderWeakSINDy(BaseEstimator):
                         mse_c = float(np.mean((lhs_c - pred_c) ** 2))
                         g_tot = max(g1_c + (c_hat * c_hat) * g2_c, 1e-30)
                         rel_c = max(mse_c / (g_tot * state_vars[j]), 1e-16)
-                        pen = np.log(n_indep_per_eq) * (n_act + (1 if c_hat > 1e-3 else 0))
-                        bic_c = float(n_indep_per_eq * np.log(rel_c) + pen)
-                        if bic_c < best_obj:
-                            best_obj = bic_c
+                        pen_factor = float(np.log(n_indep_per_eq)) if self.criterion == "bic" else 2.0
+                        pen = pen_factor * (n_act + (1 if c_hat > 1e-3 else 0))
+                        crit_c = float(n_indep_per_eq * np.log(rel_c) + pen)
+                        if crit_c < best_obj:
+                            best_obj = crit_c
                             best_triplet = (float(a1_c), float(a2_c), c_hat)
 
                 # Refine (alpha1, delta=alpha1-alpha2, c) jointly with bounded L-BFGS-B on sparse support
@@ -547,8 +551,13 @@ class MultiOrderWeakSINDy(BaseEstimator):
                     rel_v = max(mse_v / (g_tot * state_vars[j_loc]), 1e-16)
                     return float(n_indep_per_eq * np.log(rel_v))
 
-                x0_ts = np.array([a2_0, max(gap, a1_0 - a2_0)], dtype=np.float64)
-                ts_bounds = [(a_min, a_max - gap), (gap, a_max - a_min)]
+                eff_a2_max = max(a_min, a_max - gap)
+                eff_gap_max = max(gap, a_max - a_min)
+                x0_ts = np.array(
+                    [min(a2_0, eff_a2_max), float(np.clip(a1_0 - a2_0, gap, eff_gap_max))],
+                    dtype=np.float64,
+                )
+                ts_bounds = [(a_min, eff_a2_max), (gap, eff_gap_max)]
                 res_ts = minimize(
                     two_scale_loss,
                     x0=x0_ts,
