@@ -56,9 +56,20 @@ def multi_order_fractional_derivative(
     composite operator ``(D_t^{alpha_{1,j}} + c_j D_t^{alpha_{2,j}}) x_j``.
     """
     arr = np.asarray(X, dtype=np.float64)
+    if arr.ndim == 0:
+        raise ValueError("X must be at least 1-dimensional.")
     is_1d = arr.ndim == 1
+    orig_ndim = arr.ndim
+    eff_axis = int(axis)
+    if eff_axis < -orig_ndim or eff_axis >= orig_ndim:
+        raise np.AxisError(axis, orig_ndim)
+    eff_axis = eff_axis % orig_ndim
     if is_1d:
         arr = arr[:, np.newaxis]
+    elif eff_axis == orig_ndim - 1:
+        raise ValueError(
+            f"Cannot differentiate along the state-variable axis ({axis}) for shape {arr.shape}."
+        )
     n_vars = arr.shape[-1]
     a1 = np.asarray(alphas, dtype=np.float64).ravel()
     if a1.size == 1 and n_vars > 1:
@@ -68,7 +79,7 @@ def multi_order_fractional_derivative(
 
     out = np.empty_like(arr)
     for j in range(n_vars):
-        out[..., j] = fractional_derivative_gl(arr[..., j], t=t, alpha=float(a1[j]), axis=axis)
+        out[..., j] = fractional_derivative_gl(arr[..., j], t=t, alpha=float(a1[j]), axis=eff_axis)
 
     if second_alphas is not None:
         a2 = np.asarray(second_alphas, dtype=np.float64).ravel()
@@ -82,7 +93,7 @@ def multi_order_fractional_derivative(
         for j in range(n_vars):
             if abs(float(c_vec[j])) > 0.0:
                 out[..., j] += float(c_vec[j]) * fractional_derivative_gl(
-                    arr[..., j], t=t, alpha=float(a2[j]), axis=axis
+                    arr[..., j], t=t, alpha=float(a2[j]), axis=eff_axis
                 )
 
     return out[:, 0] if is_1d else out
