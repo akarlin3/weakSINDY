@@ -22,6 +22,11 @@ from typing import Callable, Literal, Sequence
 import numpy as np
 from scipy.optimize import minimize, minimize_scalar
 
+try:
+    from numpy.exceptions import AxisError as _AxisError
+except ImportError:  # pragma: no cover - NumPy < 1.25
+    from numpy import AxisError as _AxisError  # type: ignore[attr-defined,no-redef]
+
 from ._sklearn_compat import BaseEstimator
 from .library import BaseCandidateLibrary, PDELibrary, PolynomialLibrary
 from .operators import (
@@ -62,7 +67,7 @@ def multi_order_fractional_derivative(
     orig_ndim = arr.ndim
     eff_axis = int(axis)
     if eff_axis < -orig_ndim or eff_axis >= orig_ndim:
-        raise np.AxisError(axis, orig_ndim)
+        raise _AxisError(axis, orig_ndim)
     eff_axis = eff_axis % orig_ndim
     if is_1d:
         arr = arr[:, np.newaxis]

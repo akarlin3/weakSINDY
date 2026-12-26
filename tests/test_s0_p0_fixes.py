@@ -74,6 +74,11 @@ def test_multi_order_fractional_derivative_negative_axis() -> None:
         multi_order_fractional_derivative(X_2d, t=0.1, alphas=(0.7, 0.9), axis=-1)
     with pytest.raises(ValueError, match="state-variable axis"):
         multi_order_fractional_derivative(X_2d, t=0.1, alphas=(0.7, 0.9), axis=1)
-    with pytest.raises(np.AxisError):
+    try:
+        from numpy.exceptions import AxisError
+    except ImportError:  # NumPy < 1.25
+        from numpy import AxisError  # type: ignore[attr-defined,no-redef]
+
+    with pytest.raises(AxisError):
         multi_order_fractional_derivative(X_3d, t=0.1, alphas=(0.6, 0.8), axis=-4)
 
