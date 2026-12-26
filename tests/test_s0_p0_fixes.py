@@ -29,3 +29,56 @@ def test_multi_order_fractional_derivative_1d_preserves_length_and_values() -> N
     assert dx_2d.shape == (101, 2)
     np.testing.assert_allclose(dx_2d[:, 0], expected)
     np.testing.assert_allclose(dx_2d[:, 1], fractional_derivative_gl(x**2, t=0.01, alpha=0.5))
+
+
+def test_multi_order_fractional_derivative_negative_axis() -> None:
+    import pytest
+
+    rng = np.random.default_rng(0)
+    X_3d = rng.standard_normal((20, 12, 2))
+    d_pos = multi_order_fractional_derivative(X_3d, t=0.1, alphas=(0.6, 0.8), axis=1)
+    d_neg = multi_order_fractional_derivative(X_3d, t=0.1, alphas=(0.6, 0.8), axis=-2)
+    np.testing.assert_allclose(d_neg, d_pos)
+
+    d_pos_2s = multi_order_fractional_derivative(
+        X_3d,
+        t=0.1,
+        alphas=(0.6, 0.8),
+        second_alphas=(0.3, 0.5),
+        second_weights=(0.25, 0.5),
+        axis=1,
+    )
+    d_neg_2s = multi_order_fractional_derivative(
+        X_3d,
+        t=0.1,
+        alphas=(0.6, 0.8),
+        second_alphas=(0.3, 0.5),
+        second_weights=(0.25, 0.5),
+        axis=-2,
+    )
+    np.testing.assert_allclose(d_neg_2s, d_pos_2s)
+
+    X_2d = rng.standard_normal((25, 2))
+    np.testing.assert_allclose(
+        multi_order_fractional_derivative(X_2d, t=0.1, alphas=(0.7, 0.9), axis=-2),
+        multi_order_fractional_derivative(X_2d, t=0.1, alphas=(0.7, 0.9), axis=0),
+    )
+
+    x_1d = rng.standard_normal(25)
+    np.testing.assert_allclose(
+        multi_order_fractional_derivative(x_1d, t=0.1, alphas=(0.7,), axis=-1),
+        multi_order_fractional_derivative(x_1d, t=0.1, alphas=(0.7,), axis=0),
+    )
+
+    with pytest.raises(ValueError, match="state-variable axis"):
+        multi_order_fractional_derivative(X_2d, t=0.1, alphas=(0.7, 0.9), axis=-1)
+    with pytest.raises(ValueError, match="state-variable axis"):
+        multi_order_fractional_derivative(X_2d, t=0.1, alphas=(0.7, 0.9), axis=1)
+    try:
+        from numpy.exceptions import AxisError
+    except ImportError:  # NumPy < 1.25
+        from numpy import AxisError  # type: ignore[attr-defined,no-redef]
+
+    with pytest.raises(AxisError):
+        multi_order_fractional_derivative(X_3d, t=0.1, alphas=(0.6, 0.8), axis=-4)
+
