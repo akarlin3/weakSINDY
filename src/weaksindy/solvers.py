@@ -28,7 +28,12 @@ def _mean_r2_score(y_true: np.ndarray, y_pred: np.ndarray) -> float:
     yp = np.asarray(y_pred, dtype=np.float64)
     if yt.ndim == 1:
         yt = yt[:, np.newaxis]
+    if yp.ndim == 1:
         yp = yp[:, np.newaxis]
+    if yt.shape != yp.shape:
+        raise ValueError(
+            f"y_true and y_pred must have matching shapes; got {yt.shape} and {yp.shape}."
+        )
     ss_res = np.sum((yt - yp) ** 2, axis=0)
     ss_tot = np.sum((yt - np.mean(yt, axis=0, keepdims=True)) ** 2, axis=0)
     r2_per_var = 1.0 - ss_res / (ss_tot + 1e-10)
@@ -50,7 +55,12 @@ def _compute_aic_bic(
     yp = np.asarray(y_pred, dtype=np.float64)
     if yt.ndim == 1:
         yt = yt[:, np.newaxis]
+    if yp.ndim == 1:
         yp = yp[:, np.newaxis]
+    if yt.shape != yp.shape:
+        raise ValueError(
+            f"y_true and y_pred must have matching shapes; got {yt.shape} and {yp.shape}."
+        )
     n_samples, n_vars = yt.shape
     n_eff = float(max(4.0, n_indep)) if n_indep is not None else float(max(1, n_samples * n_vars))
 

@@ -82,3 +82,35 @@ def test_multi_order_fractional_derivative_negative_axis() -> None:
     with pytest.raises(AxisError):
         multi_order_fractional_derivative(X_3d, t=0.1, alphas=(0.6, 0.8), axis=-4)
 
+
+def test_scoring_and_ic_asymmetric_1d_2d_shapes() -> None:
+    """Verify issue #10: independent 1D->2D promotion in _mean_r2_score and _compute_aic_bic."""
+    import pytest
+
+    from weaksindy import SklearnWeakSINDyRegressor
+    from weaksindy.solvers import _compute_aic_bic, _mean_r2_score
+
+    X = np.random.default_rng(42).normal(size=(200, 1))
+    y_1d = 2.0 * X[:, 0]
+    y_2d = y_1d[:, np.newaxis]
+
+    assert np.isclose(_mean_r2_score(y_1d, y_2d), 1.0)
+    assert np.isclose(_mean_r2_score(y_2d, y_1d), 1.0)
+    ref_aic, ref_bic = _compute_aic_bic(y_2d, y_2d, n_active=1)
+    assert np.allclose(_compute_aic_bic(y_1d, y_2d, n_active=1), (ref_aic, ref_bic))
+    assert np.allclose(_compute_aic_bic(y_2d, y_1d, n_active=1), (ref_aic, ref_bic))
+
+    with pytest.raises(ValueError, match="matching shapes"):
+        _mean_r2_score(y_1d, np.column_stack([y_1d, y_1d]))
+    with pytest.raises(ValueError, match="matching shapes"):
+        _compute_aic_bic(y_2d, y_1d[:-1], n_active=1)
+
+    reg_2d = SklearnWeakSINDyRegressor(
+        dt=0.01, degree=1, include_bias=False, threshold=0.01
+    ).fit(X, y_2d)
+    assert np.isclose(reg_2d.score(X, y_1d), 1.0)
+
+    reg_1d = SklearnWeakSINDyRegressor(
+        dt=0.01, degree=1, include_bias=False, threshold=0.01
+    ).fit(X, y_1d)
+    assert np.isclose(reg_1d.score(X, y_2d), 1.0)
