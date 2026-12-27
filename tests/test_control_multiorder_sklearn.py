@@ -391,3 +391,23 @@ def test_two_scale_criterion_exact_gap_and_fallback(monkeypatch: pytest.MonkeyPa
         results_x0[crit] = chosen_x0["last"]
     assert not np.allclose(results_x0["aic"], results_x0["bic"])
 
+
+def test_sklearn_adapter_respects_large_stride() -> None:
+    """Verify issue #16: contiguous fit() and self-supervised score() do not clamp stride to window_size // 4."""
+    t = np.linspace(0.0, 25.0, 500)
+    dt = float(t[1] - t[0])
+    X = np.column_stack([np.sin(t), np.cos(t)])
+    y = np.column_stack([np.cos(t), -np.sin(t)])
+
+    reg_8 = SklearnWeakSINDyRegressor(
+        dt=dt, degree=1, include_bias=False, use_weak=True, contiguous=True, window_size=32, stride=8
+    ).fit(X, y)
+    reg_30 = SklearnWeakSINDyRegressor(
+        dt=dt, degree=1, include_bias=False, use_weak=True, contiguous=True, window_size=32, stride=30
+    ).fit(X, y)
+    assert not np.array_equal(reg_8.coef_, reg_30.coef_)
+    assert reg_8.score(X) != reg_30.score(X)
+    assert reg_8._resolve_window_params(500) == (32, 8)
+    assert reg_30._resolve_window_params(500) == (32, 30)
+    # Short spans still shrink window_size and clamp stride defensively.
+    assert reg_30._resolve_window_params(20) == (9, 2)
