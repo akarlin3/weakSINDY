@@ -83,6 +83,14 @@ class SklearnWeakSINDyRegressor(BaseEstimator, RegressorMixin):
         self.test_degree = test_degree
         self.k_start = k_start
 
+    def _resolve_window_params(self, span: int) -> tuple[int, int]:
+        H = int(self.window_size)
+        S = int(self.stride)
+        if span <= H + 2:
+            H = max(4, (span - 2) // 2)
+            S = max(1, min(S, H // 4))
+        return H, S
+
     def _build_sparse_solver(self) -> STLSQ | SR3:
         if self.optimizer == "stlsq":
             return STLSQ(threshold=float(self.threshold), alpha=float(self.alpha_reg))
@@ -147,8 +155,7 @@ class SklearnWeakSINDyRegressor(BaseEstimator, RegressorMixin):
 
         Theta = lib.transform(X_arr)
         if self.use_weak and self.contiguous and n_samples >= max(10, int(self.window_size) + 4):
-            H = min(int(self.window_size), max(4, (n_samples - 2) // 2))
-            S = max(1, min(int(self.stride), H // 4))
+            H, S = self._resolve_window_params(n_samples)
             wins = generate_windows(n_steps=n_samples, window_size=H, stride=S, k_start=0, k_end=n_samples)
             phi_t = bump_test_function(
                 window_size=H, degree=int(self.test_degree), dt=float(self.dt), normalize=True
@@ -208,8 +215,7 @@ class SklearnWeakSINDyRegressor(BaseEstimator, RegressorMixin):
         Theta = self.library_.transform(X_arr)
         eff_k = min(int(self.k_start), max(0, n_samples // 5))
         if self.use_weak and (n_samples - eff_k) >= 8:
-            H = min(int(self.window_size), max(4, (n_samples - eff_k - 2) // 2))
-            S = max(1, min(int(self.stride), H // 4))
+            H, S = self._resolve_window_params(n_samples - eff_k)
             wins = generate_windows(
                 n_steps=n_samples, window_size=H, stride=S, k_start=eff_k, k_end=n_samples
             )
