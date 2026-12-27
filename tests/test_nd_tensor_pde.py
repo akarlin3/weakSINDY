@@ -366,3 +366,25 @@ def test_rational_and_custom_libraries_hill_kinetics() -> None:
     c_model.fit(t, X, orders=0.8, input_features=["x", "y"])
     assert c_model.coef_[0, 3] == pytest.approx(1.4, abs=0.04)
     assert c_model.coef_[1, 2] == pytest.approx(0.8, abs=0.04)
+
+
+def test_custom_library_preserves_default_keyword_params() -> None:
+    """Verify issue #13: tensor callables with defaults are not unpacked across state variables."""
+
+    def hill_with_default(X: np.ndarray, k: float = 1.0) -> np.ndarray:
+        return X[..., 0] / (k + X[..., 0])
+
+    def scaled_product(x: np.ndarray, y: np.ndarray, scale: float = 2.0) -> np.ndarray:
+        return scale * x * y
+
+    X = np.column_stack([np.ones(10), np.full(10, 99.0)])
+    lib = CustomLibrary(
+        functions=[hill_with_default, scaled_product, lambda x, y: x + y],
+        function_names=["hill", "scaled_prod", "sum_xy"],
+    ).fit(X)
+    out = lib.transform(X)
+    assert out.shape == (10, 3)
+    np.testing.assert_allclose(out[:, 0], 0.5)
+    np.testing.assert_allclose(out[:, 1], 198.0)
+    np.testing.assert_allclose(out[:, 2], 100.0)
+
