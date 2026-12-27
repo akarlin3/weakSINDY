@@ -1088,13 +1088,14 @@ class CustomLibrary(BaseCandidateLibrary):
         use_unpacked = False
         try:
             sig = inspect.signature(fn)
-            params = [
+            required_params = [
                 p
                 for p in sig.parameters.values()
                 if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+                and p.default is inspect.Parameter.empty
             ]
             has_varargs = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in sig.parameters.values())
-            if has_varargs or (n_vars >= 2 and len(params) == n_vars):
+            if has_varargs or (n_vars >= 2 and len(required_params) == n_vars):
                 use_unpacked = True
         except (TypeError, ValueError):
             use_unpacked = False
