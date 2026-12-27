@@ -29,7 +29,7 @@ class EnsembleWeakSINDy(BaseEstimator):
         Base sparse regression solver.
     threshold : float, default=0.01
         Sparsity hard-thresholding cutoff.
-    alpha_reg : float, default=1e-4
+    alpha_reg : float, default=1e-12
         Tikhonov / ridge regularization penalty for ``STLSQ``.
     n_models : int, default=50
         Number of bootstrap ensemble models ``B >= 2``.
