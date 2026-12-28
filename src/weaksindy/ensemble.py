@@ -299,20 +299,25 @@ class EnsembleWeakSINDy(BaseEstimator):
 
         # Aggregate final sparse coefficients
         agg_coef = np.zeros((n_vars, n_features), dtype=np.float64)
+        eff_threshold = (
+            float(self.optimizer.threshold)
+            if isinstance(self.optimizer, (STLSQ, SR3))
+            else float(self.threshold)
+        )
         prob_mask = inc_prob >= float(self.inclusion_threshold)
 
         if self.aggregate == "median":
-            keep = prob_mask & (np.abs(c_med) >= float(self.threshold))
+            keep = prob_mask & (np.abs(c_med) >= eff_threshold)
             agg_coef[keep] = c_med[keep]
         elif self.aggregate == "mean":
-            keep = prob_mask & (np.abs(c_mean) >= float(self.threshold))
+            keep = prob_mask & (np.abs(c_mean) >= eff_threshold)
             agg_coef[keep] = c_mean[keep]
         elif self.aggregate == "stability_selection":
             for d in range(n_vars):
                 act = prob_mask[d].copy()
                 if np.any(act):
                     c_refit, *_ = np.linalg.lstsq(X_design[:, act], Y_target[:, d], rcond=None)
-                    small = np.abs(c_refit) < float(self.threshold)
+                    small = np.abs(c_refit) < eff_threshold
                     c_refit[small] = 0.0
                     agg_coef[d, act] = c_refit
                     still_act = agg_coef[d] != 0.0
