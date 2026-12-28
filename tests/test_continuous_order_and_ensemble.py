@@ -270,3 +270,41 @@ def test_cli_ensemble_optimize_order_json_and_markdown(tmp_path: Path) -> None:
     assert "# weakSINDY Discovery Report" in md_text
     assert "Inclusion Prob" in md_text
     assert "Conformal CI" in md_text
+
+
+@pytest.mark.parametrize("agg_mode", ["median", "mean", "stability_selection"])
+def test_ensemble_uses_configured_optimizer_threshold(agg_mode: str) -> None:
+    """Verify issue #4: EnsembleWeakSINDy honors optimizer.threshold instead of default self.threshold."""
+    from weaksindy import STLSQ
+
+    t = np.linspace(0.0, 20.0, 401)
+    X = np.exp(-0.005 * t)[:, None]
+    lib = PolynomialLibrary(degree=1, include_bias=False)
+
+    ens_low = EnsembleWeakSINDy(
+        library=lib,
+        optimizer=STLSQ(threshold=0.001),
+        n_models=20,
+        aggregate=agg_mode,
+        window_size=30,
+        stride=5,
+        k_start=5,
+        random_state=0,
+    ).fit(t, X, orders=(1.0,))
+    assert ens_low.inclusion_probabilities_[0, 0] == 1.0
+    assert ens_low.coef_[0, 0] == pytest.approx(-0.005, abs=5e-4)
+
+    X_mid = np.exp(-0.02 * t)[:, None]
+    ens_high = EnsembleWeakSINDy(
+        library=lib,
+        optimizer=STLSQ(threshold=0.05),
+        threshold=0.01,
+        n_models=20,
+        aggregate=agg_mode,
+        window_size=30,
+        stride=5,
+        k_start=5,
+        random_state=0,
+    ).fit(t, X_mid, orders=(1.0,))
+    assert ens_high.coef_[0, 0] == 0.0
+
