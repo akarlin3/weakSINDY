@@ -42,6 +42,7 @@ from .test_functions import (
     bump_test_function,
     contract_tensor_weak,
     generate_windows,
+    resolve_spatial_test_degree,
     resolve_spatial_windows,
 )
 
@@ -330,12 +331,13 @@ class MultiOrderWeakSINDy(BaseEstimator):
                     sp_steps = lib._get_spatial_steps(sp_ndim)
                 else:
                     sp_steps = (1.0,) * sp_ndim
+                eff_sp_deg = resolve_spatial_test_degree(self.test_degree, lib)
                 Phi_x0 = [
                     build_spatial_weak_weights(
                         n_grid=sp_shape[d],
                         windows=sp_wins[d],
                         dx=sp_steps[d],
-                        degree=self.test_degree,
+                        degree=eff_sp_deg,
                         diff_order=0,
                     )
                     for d in range(sp_ndim)
@@ -347,7 +349,7 @@ class MultiOrderWeakSINDy(BaseEstimator):
                         Phi_x0=Phi_x0,
                         sp_wins=sp_wins,
                         sp_steps=sp_steps,
-                        sp_degree=self.test_degree,
+                        sp_degree=eff_sp_deg,
                     )
                 else:
                     Theta_pt = lib.transform(X_arr)
