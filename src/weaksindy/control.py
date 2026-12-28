@@ -36,6 +36,7 @@ from .test_functions import (
     bump_test_function,
     contract_tensor_weak,
     generate_windows,
+    resolve_spatial_test_degree,
     resolve_spatial_windows,
 )
 
@@ -303,6 +304,14 @@ class ControlLibrary(BaseEstimator):
 
         return np.stack(cols, axis=-1)
 
+    def _max_spatial_diff_order(self) -> int:
+        if not hasattr(self, "_specs"):
+            return 0
+        return max(
+            (int(payload[2]) for kind, payload in self._specs if kind == "spatial_deriv"),
+            default=0,
+        )
+
     def project_spatiotemporal_weak(
         self,
         X: np.ndarray,
@@ -331,7 +340,7 @@ class ControlLibrary(BaseEstimator):
                         n_grid=X_arr.shape[1 + ax_idx],
                         windows=sp_wins[ax_idx],
                         dx=sp_steps[ax_idx],
-                        degree=max(sp_degree, order + 2),
+                        degree=sp_degree,
                         diff_order=order,
                     )
                 weights = [Phi_t] + [
@@ -505,12 +514,13 @@ class WeakSINDyControl(BaseEstimator):
                     if eff_sp_dx is not None
                     else (1.0,) * sp_ndim
                 )
+                eff_sp_deg = resolve_spatial_test_degree(self.test_degree, lib)
                 Phi_x0 = [
                     build_spatial_weak_weights(
                         n_grid=sp_shape[d],
                         windows=sp_wins[d],
                         dx=sp_steps[d],
-                        degree=self.test_degree,
+                        degree=eff_sp_deg,
                         diff_order=0,
                     )
                     for d in range(sp_ndim)
@@ -522,7 +532,7 @@ class WeakSINDyControl(BaseEstimator):
                     Phi_x0=Phi_x0,
                     sp_wins=sp_wins,
                     sp_steps=sp_steps,
-                    sp_degree=self.test_degree,
+                    sp_degree=eff_sp_deg,
                 )
                 curr_sp = X_arr
                 for d in range(sp_ndim):

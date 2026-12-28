@@ -18,6 +18,7 @@ from .test_functions import (
     contract_tensor_weak,
     generate_windows,
     project_weak_form,
+    resolve_spatial_test_degree,
     resolve_spatial_windows,
 )
 
@@ -497,12 +498,13 @@ class WeakSINDy(BaseEstimator):
             else:
                 sp_steps = (1.0,) * spatial_ndim
 
+            eff_sp_deg = resolve_spatial_test_degree(self.test_degree, lib)
             Phi_x0 = [
                 build_spatial_weak_weights(
                     n_grid=sp_shape[d],
                     windows=sp_wins[d],
                     dx=sp_steps[d],
-                    degree=self.test_degree,
+                    degree=eff_sp_deg,
                     diff_order=0,
                 )
                 for d in range(spatial_ndim)
@@ -515,7 +517,7 @@ class WeakSINDy(BaseEstimator):
                     Phi_x0=Phi_x0,
                     sp_wins=sp_wins,
                     sp_steps=sp_steps,
-                    sp_degree=self.test_degree,
+                    sp_degree=eff_sp_deg,
                 )
             else:
                 Theta_eval = lib.transform(X_src)

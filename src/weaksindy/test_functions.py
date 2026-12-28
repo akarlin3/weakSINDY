@@ -300,7 +300,7 @@ def build_spatial_weak_weights(
         conv = fftconvolve(Phi0, kernel, mode="full", axes=0)[n_grid - 1 : 2 * n_grid - 1]
         return conv / scale
 
-    eff_deg = max(int(degree), int(diff_order) + 2) if diff_order > 0 else int(degree)
+    eff_deg = int(degree)
     phi_m = bump_test_function(
         window_size=H,
         degree=eff_deg,
@@ -317,6 +317,16 @@ def build_spatial_weak_weights(
             )
         W[k_a : k_b + 1, j] = sign * phi_m * step
     return W
+
+
+def resolve_spatial_test_degree(degree: int, library: object | None = None) -> int:
+    """Return the single common bump degree shared by all terms in weak-form PDE projection."""
+    max_ord = (
+        int(library._max_spatial_diff_order())
+        if library is not None and hasattr(library, "_max_spatial_diff_order")
+        else 0
+    )
+    return max(int(degree), max_ord + 2) if max_ord > 0 else int(degree)
 
 
 def contract_tensor_weak(
@@ -478,12 +488,13 @@ def project_weak_form(
         else:
             sp_steps = (1.0,) * spatial_ndim
 
+        eff_sp_deg = resolve_spatial_test_degree(sp_deg, library)
         Phi_x0 = [
             build_spatial_weak_weights(
                 n_grid=sp_shape[d],
                 windows=sp_wins[d],
                 dx=sp_steps[d],
-                degree=sp_deg,
+                degree=eff_sp_deg,
                 diff_order=0,
             )
             for d in range(spatial_ndim)
@@ -501,7 +512,7 @@ def project_weak_form(
                     Phi_x0=Phi_x0,
                     sp_wins=sp_wins,
                     sp_steps=sp_steps,
-                    sp_degree=sp_deg,
+                    sp_degree=eff_sp_deg,
                 )
             else:
                 Theta_eval = library.transform(X_arr)

@@ -760,6 +760,16 @@ class PDELibrary(BaseCandidateLibrary):
         out = np.concatenate(cols, axis=-1)
         return out[0] if was_snapshot else out
 
+    def _max_spatial_diff_order(self) -> int:
+        max_ord = max((int(o) for o in self.derivative_orders), default=0)
+        if self.include_biharmonic:
+            max_ord = max(max_ord, 4)
+        elif self.include_laplacian:
+            max_ord = max(max_ord, 2)
+        if self.include_advection or self.advection_velocity is not None or self.include_interaction:
+            max_ord = max(max_ord, 1)
+        return max_ord
+
     def _project_spatiotemporal_weak(
         self,
         X_arr: np.ndarray,
@@ -1217,6 +1227,16 @@ class CombinedLibrary(BaseCandidateLibrary):
             lib.transform(arr)[..., mask] for lib, mask in zip(self.libraries, self._keep_masks_)
         ]
         return np.concatenate(blocks, axis=-1)
+
+    def _max_spatial_diff_order(self) -> int:
+        return max(
+            (
+                int(lib._max_spatial_diff_order())
+                for lib in self.libraries
+                if hasattr(lib, "_max_spatial_diff_order")
+            ),
+            default=0,
+        )
 
     def _project_spatiotemporal_weak(
         self,

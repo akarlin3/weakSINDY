@@ -388,3 +388,95 @@ def test_custom_library_preserves_default_keyword_params() -> None:
     np.testing.assert_allclose(out[:, 1], 198.0)
     np.testing.assert_allclose(out[:, 2], 100.0)
 
+
+def test_spatiotemporal_weak_uses_common_test_degree() -> None:
+    """Verify issue #2: all weak-form PDE terms share one common bump degree (no O(1) bias)."""
+    from weaksindy.test_functions import build_spatial_weak_weights
+
+    # Low-level helper no longer silently upgrades degree per term
+    with pytest.raises(ValueError, match="degree"):
+        build_spatial_weak_weights(n_grid=64, windows=[(0, 32)], dx=0.1, degree=2, diff_order=4)
+
+    # Exact 1D 4th-order PDE u_t = -0.01 * u_xxxx
+    nx, nt = 128, 400
+    L = 2.0 * np.pi
+    x = np.linspace(0.0, L, nx, endpoint=False)
+    dx = float(x[1] - x[0])
+    t = np.linspace(0.0, 1.0, nt)
+    kappa = 0.01
+    k = 4.0
+    U = (np.exp(-kappa * (k**4) * t[:, None]) * np.sin(k * x[None, :]))[..., np.newaxis]
+
+    lib = PDELibrary(
+        dx=dx,
+        poly_degree=1,
+        derivative_orders=(4,),
+        include_bias=False,
+        boundary="periodic",
+    )
+    m4 = WeakSINDy(
+        library=lib,
+        threshold=0.0,
+        window_size=20,
+        stride=10,
+        spatial_window_size=32,
+        spatial_stride=8,
+        test_degree=4,
+    ).fit(t, U, orders=1.0, input_features=["u"])
+    m6 = WeakSINDy(
+        library=lib,
+        threshold=0.0,
+        window_size=20,
+        stride=10,
+        spatial_window_size=32,
+        spatial_stride=8,
+        test_degree=6,
+    ).fit(t, U, orders=1.0, input_features=["u"])
+
+    idx = m4.feature_names_.index("u_xxxx")
+    assert m4.coef_[0, idx] == pytest.approx(-kappa, rel=0.01)
+    assert m6.coef_[0, idx] == pytest.approx(-kappa, rel=0.01)
+
+    # 2D biharmonic project_weak_form with spatial_degree=4 matches spatial_degree=6 identically
+    n2 = 32
+    x2 = np.linspace(0.0, L, n2, endpoint=False)
+    dx2 = float(x2[1] - x2[0])
+    Xg, Yg = np.meshgrid(x2, x2, indexing="ij")
+    t2 = np.linspace(0.0, 0.5, 40)
+    U2 = (np.exp(-0.04 * t2[:, None, None]) * np.sin(Xg)[None] * np.cos(Yg)[None])[..., np.newaxis]
+    lib2 = PDELibrary(
+        dx=(dx2, dx2),
+        poly_degree=1,
+        derivative_orders=(),
+        include_bias=False,
+        include_biharmonic=True,
+        boundary="periodic",
+    )
+    Th4, y4 = project_weak_form(
+        U2, t=t2, alpha=1.0, library=lib2, window_size=12, stride=6,
+        spatial_window_size=(16, 16), spatial_stride=(8, 8), spatial_degree=4,
+    )
+    Th6, y6 = project_weak_form(
+        U2, t=t2, alpha=1.0, library=lib2, window_size=12, stride=6,
+        spatial_window_size=(16, 16), spatial_stride=(8, 8), spatial_degree=6,
+    )
+    np.testing.assert_allclose(Th4, Th6, rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(y4, y6, rtol=1e-12, atol=1e-12)
+
+    # CombinedLibrary also elevates common degree uniformly
+    comb = CombinedLibrary(
+        [
+            PolynomialLibrary(degree=1, include_bias=False),
+            PDELibrary(dx=dx, poly_degree=1, derivative_orders=(4,), include_bias=False, boundary="periodic"),
+        ]
+    )
+    Th_c4, y_c4 = project_weak_form(
+        U, t=t, alpha=1.0, library=comb, window_size=20, stride=10,
+        spatial_window_size=32, spatial_stride=8, spatial_degree=4,
+    )
+    Th_c6, y_c6 = project_weak_form(
+        U, t=t, alpha=1.0, library=comb, window_size=20, stride=10,
+        spatial_window_size=32, spatial_stride=8, spatial_degree=6,
+    )
+    np.testing.assert_allclose(Th_c4, Th_c6, rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(y_c4, y_c6, rtol=1e-12, atol=1e-12)
