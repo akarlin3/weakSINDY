@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 from typing import Literal, Sequence
 
@@ -693,7 +694,11 @@ class WeakSINDy(BaseEstimator):
 
         eff_k_start = min(int(self.k_start), max(0, nt // 4))
 
+        eff_dx = dx if dx is not None else self.dx
         lib = self._make_library(X_arr, dx=dx)
+        if self.library is not None and eff_dx is not None and hasattr(lib, "dx"):
+            lib = copy.copy(lib)
+            lib.dx = eff_dx
         lib.fit(X_arr)
 
         X_val_src = X_arr
