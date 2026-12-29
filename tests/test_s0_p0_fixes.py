@@ -114,3 +114,60 @@ def test_scoring_and_ic_asymmetric_1d_2d_shapes() -> None:
         dt=0.01, degree=1, include_bias=False, threshold=0.01
     ).fit(X, y_1d)
     assert np.isclose(reg_1d.score(X, y_2d), 1.0)
+
+
+def test_weaksindy_dx_override_matches_train_and_predict() -> None:
+    """Verify issue #15: dx override on WeakSINDy/fit() applies to both weak and pointwise modes and predict()."""
+    from weaksindy import PDELibrary, WeakSINDy
+
+    D_true = 0.2
+    nx = 64
+    x = np.linspace(0.0, 2.0 * np.pi, nx, endpoint=False)
+    dx_true = float(x[1] - x[0])
+    t = np.linspace(0.0, 1.0, 101)
+    U = (np.exp(-D_true * t[:, None]) * np.sin(x[None, :]))[:, :, None]
+    y_true = -D_true * U
+
+    # Weak mode: fit(..., dx=dx_true) must not mutate lib.dx and predict() must match D_true
+    lib_weak = PDELibrary(
+        dx=1.0,
+        poly_degree=0,
+        derivative_orders=(2,),
+        include_bias=False,
+        boundary="periodic",
+    )
+    model_weak = WeakSINDy(
+        library=lib_weak,
+        use_weak=True,
+        threshold=0.01,
+        window_size=20,
+        stride=2,
+        k_start=0,
+    ).fit(t, U, orders=1.0, dx=dx_true)
+    assert lib_weak.dx == 1.0
+    assert model_weak.library_.dx == dx_true
+    assert np.isclose(model_weak.coef_[0, 0], D_true, rtol=0.05)
+    pred_weak = model_weak.predict(t, U)
+    np.testing.assert_allclose(pred_weak, y_true, rtol=0.05, atol=0.01)
+
+    # Pointwise mode: WeakSINDy(library=lib, dx=dx_true, use_weak=False) must honor dx_true
+    lib_pt = PDELibrary(
+        dx=1.0,
+        poly_degree=0,
+        derivative_orders=(2,),
+        include_bias=False,
+        boundary="periodic",
+    )
+    model_pt = WeakSINDy(
+        library=lib_pt,
+        use_weak=False,
+        dx=dx_true,
+        threshold=0.01,
+        k_start=5,
+    ).fit(t, U, orders=1.0)
+    assert lib_pt.dx == 1.0
+    assert model_pt.library_.dx == dx_true
+    assert np.isclose(model_pt.coef_[0, 0], D_true, rtol=0.05)
+    pred_pt = model_pt.predict(t, U)
+    np.testing.assert_allclose(pred_pt, y_true, rtol=0.05, atol=0.01)
+
