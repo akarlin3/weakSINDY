@@ -146,6 +146,8 @@ weaksindy trajectory.csv --ensemble --n-models 50 --optimize-order --order-bound
 weaksindy fields_3d.npz --dx 0.2 --ensemble --n-models 50 --solver sr3 -o pde_report.json
 ```
 
+Use `--json` or `--format json` for a machine-readable report without the summary banner. With `-o`, the report is written to the file instead of stdout.
+
 ---
 
 ## Mathematical Theory
