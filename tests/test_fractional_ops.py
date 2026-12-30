@@ -105,3 +105,23 @@ def test_operator_input_validation() -> None:
         fractional_derivative_gl(np.ones(4), t=np.array([0.0, 0.1, 0.25, 0.4]), alpha=0.5)
     with pytest.raises(ValueError, match=">= 0"):
         gl_weights(-0.2, 10)
+
+
+def test_spatial_step_and_ndim_resolution() -> None:
+    from weaksindy import PDELibrary, extract_spatial_steps
+
+    # 1-element 1D ndarray dx unwraps as scalar step for n_dims=1
+    assert extract_spatial_steps(np.array([0.1]), 1) == (0.1,)
+    assert extract_spatial_steps([0.2], 1) == (0.2,)
+    assert extract_spatial_steps(np.array([0.1, 0.2]), 2) == (0.1, 0.2)
+
+    # 1D coordinate list of length nx must not be mistaken for an nx-D space
+    x_list = list(np.linspace(0.0, 1.0, 16))
+    lib_1d = PDELibrary(dx=x_list).fit(np.zeros((20, 16, 1)))
+    assert lib_1d.spatial_ndim_ == 1
+    assert lib_1d.spatial_steps_ == pytest.approx((1.0 / 15.0,))
+
+    # 1D ndarray step vector of length 2 on a 2D snapshot (nx, ny, n_vars)
+    lib_2d = PDELibrary(dx=np.array([0.1, 0.2])).fit(np.zeros((16, 16, 1)))
+    assert lib_2d.spatial_ndim_ == 2
+    assert lib_2d.spatial_steps_ == (0.1, 0.2)
