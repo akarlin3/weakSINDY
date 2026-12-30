@@ -46,7 +46,10 @@ def extract_spatial_steps(
     if n_dims == 1:
         if isinstance(dx, (list, tuple)) and len(dx) == 1:
             return (extract_time_step(dx[0]),)
-        return (extract_time_step(np.asarray(dx, dtype=float)),)
+        dx_arr = np.asarray(dx, dtype=float)
+        if dx_arr.ndim == 1 and dx_arr.size == 1:
+            return (extract_time_step(float(dx_arr[0])),)
+        return (extract_time_step(dx_arr),)
 
     if isinstance(dx, np.ndarray) and dx.ndim == 1 and dx.size == n_dims:
         return tuple(extract_time_step(float(v)) for v in dx)

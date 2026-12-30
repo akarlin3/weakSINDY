@@ -504,8 +504,12 @@ class PDELibrary(BaseCandidateLibrary):
     def _infer_spatial_ndim(self, arr: np.ndarray) -> int:
         if self.spatial_ndim is not None:
             return int(self.spatial_ndim)
-        if isinstance(self.dx, (list, tuple)) and len(self.dx) > 1:
-            return len(self.dx)
+        if isinstance(self.dx, (list, tuple)) or (
+            isinstance(self.dx, np.ndarray) and self.dx.ndim == 1
+        ):
+            dx_len = len(self.dx)
+            if dx_len > 1 and dx_len in (arr.ndim - 1, arr.ndim - 2):
+                return dx_len
         if arr.ndim == 2:
             return 1
         return arr.ndim - 2
